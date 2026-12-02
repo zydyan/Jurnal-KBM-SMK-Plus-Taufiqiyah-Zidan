@@ -7,7 +7,6 @@
   <title>JurnalKBM — Jurnal Mengajar & Presensi</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="stylesheet" href="style.css" />
-  <!-- Library ExcelJS untuk ekspor .xlsx format A4 Landscape -->
   <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js" defer></script>
   <script src="app.js" defer></script>
 </head>
@@ -19,7 +18,9 @@
         <h1>JurnalKBM</h1>
         <small id="header-subtitle">Kurikulum Merdeka & Deep Learning</small>
       </div>
-      <span id="sync-badge" class="badge-offline">Lokal / Offline</span>
+      <button type="button" id="btn-sync-now" class="badge-offline" style="border:1px solid rgba(255,255,255,0.4); color:#fff; min-height:32px; padding:4px 10px;">
+        Lokal
+      </button>
     </header>
 
     <!-- VIEW 1: JURNAL & 1-TAP ABSENSI -->
@@ -47,7 +48,6 @@
           </div>
         </div>
 
-        <!-- Dropdown ATP muncul otomatis jika mapel memiliki Bank CP/ATP -->
         <div class="form-group hidden" id="j-tp-wrapper">
           <label for="j-tp-select">Pilih Tujuan Pembelajaran (ATP)</label>
           <select id="j-tp-select"></select>
@@ -127,9 +127,8 @@
 
     <!-- VIEW 3: MASTER DATA, PROFIL, & BANK CP/ATP -->
     <main id="view-master" class="view">
-      <!-- Profil Guru & Kop Laporan -->
       <section class="card">
-        <h2>1. Profil Guru & Kop Laporan</h2>
+        <h2>1. Profil Guru, Kop Laporan & Sinkronisasi Cloud</h2>
         <div class="grid-2">
           <div class="form-group"><label>Nama Guru</label><input type="text" id="p-nama" /></div>
           <div class="form-group"><label>NIP / NUPTK</label><input type="text" id="p-nip" /></div>
@@ -150,13 +149,15 @@
           </div>
         </div>
         <div class="form-group">
-          <label>URL Google Apps Script (Opsional untuk Cloud Sync)</label>
+          <label>URL Google Apps Script (Sinkronisasi Laptop ↔ HP)</label>
           <input type="url" id="p-gas-url" placeholder="https://script.google.com/macros/s/.../exec" />
         </div>
-        <button type="button" id="btn-save-profil" class="btn-primary">Simpan Profil</button>
+        <div class="grid-2">
+          <button type="button" id="btn-save-profil" class="btn-primary">Simpan & Kirim ke Cloud</button>
+          <button type="button" id="btn-pull-cloud" class="btn-secondary">Tarik Data dari Cloud</button>
+        </div>
       </section>
 
-      <!-- Kelola Mata Pelajaran -->
       <section class="card">
         <h2>2. Mata Pelajaran (Umum & Kejuruan)</h2>
         <div class="grid-2">
@@ -173,7 +174,6 @@
         <div id="list-mapel" class="mini-list mt-8"></div>
       </section>
 
-      <!-- Kelola Kelas & Siswa -->
       <section class="card">
         <h2>3. Kelas & Daftar Siswa</h2>
         <div class="grid-2">
@@ -188,7 +188,6 @@
         <div id="list-kelas" class="mini-list mt-8"></div>
       </section>
 
-      <!-- Bank CP & ATP Jangka Panjang -->
       <section class="card">
         <h2>4. Bank CP & ATP (Opsional Jangka Panjang)</h2>
         <div class="grid-2">
@@ -201,13 +200,15 @@
         <div id="list-atp" class="mini-list mt-8"></div>
       </section>
 
-      <!-- Backup / Reset -->
+      <!-- Backup / Impor JSON -->
       <section class="card">
-        <h2>Cadangan Data Lokal (JSON)</h2>
-        <div class="grid-2">
-          <button type="button" id="btn-backup-json" class="btn-secondary">Unduh Backup JSON</button>
-          <button type="button" id="btn-reset-demo" class="btn-danger">Reset ke Data Awal</button>
+        <h2>Cadangan & Pindah Perangkat (JSON)</h2>
+        <div class="grid-3">
+          <button type="button" id="btn-backup-json" class="btn-secondary">Unduh JSON</button>
+          <button type="button" id="btn-import-json" class="btn-secondary">Impor JSON</button>
+          <button type="button" id="btn-reset-demo" class="btn-danger">Reset Awal</button>
         </div>
+        <input type="file" id="import-json-file" accept=".json" class="hidden" />
       </section>
     </main>
 
@@ -219,7 +220,6 @@
     </nav>
   </div>
 
-  <!-- AREA KHUSUS CETAK PDF A4 LANDSCAPE -->
   <div id="print-area"></div>
 </body>
 </html>
