@@ -1,0 +1,16 @@
+{
+  "name": "JurnalKBM — Jurnal Mengajar & Presensi",
+  "short_name": "JurnalKBM",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#F5F7FA",
+  "theme_color": "#3880FF",
+  "icons": [
+    {
+      "src": "./icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

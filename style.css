@@ -1,0 +1,190 @@
+:root {
+  --bg: #F5F7FA;
+  --surface: #FFFFFF;
+  --surface-soft: #F9FAFB;
+  --text: #292929;
+  --text-secondary: #626262;
+  --muted: #8F8F8F;
+  --border: #D3D3D3;
+  --border-soft: #E5E7EB;
+  --primary: #3880FF;
+  --primary-end: #5190FF;
+  --primary-grad: linear-gradient(135deg, #3880FF 0%, #5190FF 100%);
+  --secondary: #F7931E;
+  --secondary-end: #FFA945;
+  --secondary-grad: linear-gradient(135deg, #F7931E 0%, #FFA945 100%);
+  --success: #00D615;
+  --danger: #FF3939;
+  --radius: 12px;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+body { background: var(--bg); color: var(--text); padding-bottom: 78px; font-size: 14px; }
+
+.topbar {
+  background: var(--primary-grad); color: #FFFFFF; padding: 13px 16px;
+  display: flex; justify-content: space-between; align-items: center;
+  position: sticky; top: 0; z-index: 20;
+  box-shadow: 0 2px 10px rgba(56, 128, 255, 0.22);
+}
+.topbar h1 { font-size: 18px; letter-spacing: 0.2px; }
+.topbar small { opacity: 0.92; font-size: 12px; display: block; }
+.badge-offline {
+  background: rgba(255, 255, 255, 0.2); color: #FFFFFF; font-weight: 600;
+  padding: 5px 12px; border-radius: 20px; font-size: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.35); min-height: 30px;
+  backdrop-filter: blur(4px);
+}
+
+.view { display: none; max-width: 680px; margin: 14px auto; padding: 0 12px; }
+.view.active { display: block; }
+
+.card {
+  background: var(--surface); border: 1px solid var(--border-soft);
+  border-radius: var(--radius); padding: 15px; margin-bottom: 12px;
+  box-shadow: 0 2px 8px rgba(41, 41, 41, 0.04);
+}
+.card h2 { font-size: 15px; margin-bottom: 12px; color: var(--text); font-weight: 700; }
+
+.section-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.section-header small { color: var(--muted); }
+.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+.mt-8 { margin-top: 8px; }
+.hidden { display: none !important; }
+
+.form-group { margin-bottom: 11px; }
+.form-group label { display: block; font-size: 12px; font-weight: 600; margin-bottom: 5px; color: var(--text-secondary); }
+input, select, textarea {
+  width: 100%; padding: 9px 11px; border: 1px solid var(--border);
+  border-radius: 9px; font-size: 14px; background: #FFFFFF; color: var(--text);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+input::placeholder, textarea::placeholder { color: var(--muted); }
+input:focus, select:focus, textarea:focus {
+  outline: none; border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(56, 128, 255, 0.16);
+}
+
+.chip-group { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip {
+  border: 1px solid var(--border); background: var(--surface-soft); color: var(--text-secondary);
+  padding: 7px 12px; border-radius: 20px; font-size: 12px; cursor: pointer; min-height: 36px;
+  transition: all 0.15s ease;
+}
+.chip.active {
+  background: var(--primary-grad); color: #FFFFFF; border-color: transparent; font-weight: 600;
+  box-shadow: 0 2px 6px rgba(56, 128, 255, 0.25);
+}
+
+.tag-pill {
+  background: var(--secondary-grad); color: #FFFFFF;
+  padding: 2px 9px; border-radius: 12px; font-size: 11px; font-weight: 600;
+}
+
+.summary-bar {
+  background: #EEF4FF; border: 1px solid rgba(56, 128, 255, 0.25); color: var(--text);
+  padding: 9px 12px; border-radius: 9px; font-weight: 600; font-size: 12px; margin-bottom: 10px;
+}
+
+.student-list { display: flex; flex-direction: column; gap: 7px; }
+.student-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 8px 11px; border: 1px solid var(--border-soft); border-radius: 9px; background: var(--surface);
+}
+.student-info { flex: 1; }
+.student-name { font-weight: 600; font-size: 13px; display: block; color: var(--text); }
+.student-note {
+  margin-top: 5px; padding: 5px 8px; font-size: 12px; border-radius: 7px;
+  border: 1px dashed var(--border); width: 100%; color: var(--text);
+}
+
+.status-btn {
+  min-width: 46px; height: 42px; border: none; border-radius: 9px;
+  font-weight: 700; font-size: 14px; cursor: pointer; color: #FFFFFF;
+}
+.st-H { background: var(--success); }
+.st-S { background: var(--secondary-grad); }
+.st-I { background: var(--primary-grad); }
+.st-A { background: var(--danger); }
+.st-D { background: var(--text-secondary); }
+
+button { cursor: pointer; border-radius: 9px; font-weight: 600; font-size: 13px; padding: 10px 14px; border: none; min-height: 42px; }
+.btn-primary {
+  background: var(--primary-grad); color: #FFFFFF;
+  box-shadow: 0 3px 10px rgba(56, 128, 255, 0.24);
+}
+.btn-primary:active { opacity: 0.92; }
+.btn-secondary {
+  background: #FFF7ED; color: #D97706; border: 1px solid #FED7AA;
+}
+.btn-secondary:active { background: #FFEDD5; }
+.btn-danger {
+  background: #FFF0F0; color: var(--danger); border: 1px solid #FFCCCC;
+}
+.btn-block { width: 100%; font-size: 15px; }
+
+.mini-list, .history-list { display: flex; flex-direction: column; gap: 7px; }
+.list-item {
+  border: 1px solid var(--border-soft); border-radius: 9px; padding: 9px 11px;
+  display: flex; justify-content: space-between; align-items: center; gap: 8px; background: var(--surface-soft);
+}
+.btn-xs { padding: 4px 9px; min-height: 28px; font-size: 11px; }
+
+.bottom-nav {
+  position: fixed; bottom: 0; left: 0; right: 0; background: #FFFFFF;
+  border-top: 1px solid var(--border-soft); display: grid; grid-template-columns: 1fr 1fr 1fr; z-index: 20;
+  box-shadow: 0 -2px 10px rgba(41, 41, 41, 0.04);
+}
+.nav-btn { background: none; border-radius: 0; color: var(--muted); padding: 12px 4px; font-size: 12px; }
+.nav-btn.active { color: var(--primary); border-top: 3px solid var(--primary); font-weight: 700; }
+
+/* PENGATURAN CETAK PDF A4 LANDSCAPE — FONT RESMI & KOP TATA NASKAH DINAS */
+#print-area { display: none; }
+
+@media print {
+  body { background: #fff; padding: 0; }
+  #app-shell { display: none !important; }
+  #print-area, #print-area * {
+    font-family: 'Times New Roman', Times, Georgia, serif !important;
+    color: #000 !important;
+    text-decoration-color: #000 !important;
+  }
+  #print-area { display: block !important; width: 100%; font-size: 10.5pt; line-height: 1.3; }
+  @page { size: A4 landscape; margin: 9mm 14mm; }
+
+  .kop-surat {
+    display: flex; align-items: center; justify-content: center; gap: 18px;
+    padding-bottom: 6px; border-bottom: 3px solid #000; position: relative; margin-bottom: 14px;
+  }
+  .kop-surat::after {
+    content: ""; position: absolute; left: 0; right: 0; bottom: -6px;
+    border-bottom: 1px solid #000;
+  }
+  .kop-logo { width: 78px; height: 78px; object-fit: contain; flex-shrink: 0; }
+  .kop-teks { text-align: center; flex: 1; }
+  .kop-instansi { font-size: 12pt; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; }
+  .kop-sekolah { font-size: 15pt; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; margin: 1px 0; }
+  .kop-keahlian { font-size: 11pt; font-weight: 700; line-height: 1.25; }
+  .kop-detail { font-size: 9.5pt; font-weight: 400; line-height: 1.3; margin-top: 2px; }
+
+  .judul-dokumen { text-align: center; margin-bottom: 8px; }
+  .judul-dokumen h3 { font-size: 11.5pt; font-weight: 700; text-transform: uppercase; text-decoration: underline; margin-bottom: 2px; }
+  .judul-dokumen div { font-size: 10.5pt; font-weight: 700; }
+
+  .print-meta { width: 100%; margin-bottom: 6px; font-size: 10pt; border-collapse: collapse; }
+  .print-meta td { padding: 2px 0; }
+
+  .print-table { width: 100%; border-collapse: collapse; font-size: 9.5pt; }
+  .print-table thead { display: table-header-group; }
+  .print-table th, .print-table td { border: 1px solid #000; padding: 5px 6px; vertical-align: top; }
+  .print-table th {
+    background: #e5e7eb !important; font-weight: 700; text-align: center;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+
+  .print-sign {
+    width: 100%; margin-top: 18px; display: flex; justify-content: space-between;
+    font-size: 10.5pt; page-break-inside: avoid; padding: 0 28px;
+  }
+}
