@@ -9,7 +9,7 @@ const defaultData = {
   profil: {
     nama: 'Nama Guru, S.Pd.',
     nip: '19950101 202203 1 001',
-    sekolah: 'SMK Negeri / Swasta',
+    sekolah: 'SMK Plus Taufiqiyah',
     kepsek: 'Nama Kepala Sekolah, M.Pd.',
     nipKepsek: '19750101 200003 1 002',
     ta: '2026/2027',
@@ -28,13 +28,6 @@ const defaultData = {
         { nis: '002', nama: 'Budi Santoso' },
         { nis: '003', nama: 'Citra Lestari' }
       ]
-    },
-    {
-      id: 'k2', idMapel: 'm2', nama: 'X TKJ 1',
-      siswa: [
-        { nis: '101', nama: 'Dewi Anggraini' },
-        { nis: '102', nama: 'Eko Prasetyo' }
-      ]
     }
   ],
   atp: [
@@ -44,27 +37,105 @@ const defaultData = {
 };
 
 let state = loadState();
-let currentAbsensi = {}; // { indexSiswa: { status: 'H', note: '' } }
+let currentAbsensi = {};
 
 function loadState() {
-  const raw = localStorage.getItem(STORAGE_KEY);
-  return raw ? JSON.parse(raw) : structuredClone(defaultData);
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    return raw ? JSON.parse(raw) : structuredClone(defaultData);
+  } catch (e) {
+    return structuredClone(defaultData);
+  }
 }
 
-function saveState(syncPayload = null) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  if (syncPayload && state.profil.gasUrl) {
-    fetch(state.profil.gasUrl, {
-      method: 'POST',
-      mode: 'no-cors',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(syncPayload)
-    }).catch(() => {});
+function setSyncBadge(text) {
+  const badge = document.getElementById('btn-sync-now');
+  if (badge) badge.textContent = text;
+}
+
+function updateHeaderInfo() {
+  const p = state.profil || {};
+  document.getElementById('header-subtitle').textContent = `${p.nama || 'Guru'} • ${p.sekolah || 'Sekolah'}`;
+}
+
+async function pushToCloud() {
+  const url = (state.profil && state.profil.gasUrl || '').trim();
+  if (!url) {
+    setSyncBadge('Lokal');
+    return;
   }
+  if (!navigator.onLine) {
+    setSyncBadge('Offline (Antre)');
+    return;
+  }
+  setSyncBadge('Menyimpan...');
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(state)
+    });
+    const json = await res.json();
+    if (json.status === 'saved') {
+      setSyncBadge('Tersinkron ✓');
+    } else {
+      setSyncBadge('Gagal Sync');
+    }
+  } catch (err) {
+    setSyncBadge('Offline / Cek URL');
+  }
+}
+
+async function pullFromCloud(silent = false) {
+  const url = (state.profil && state.profil.gasUrl || '').trim();
+  if (!url) {
+    if (!silent) alert('Isi URL Google Apps Script terlebih dahulu di menu Master & ATP.');
+    return;
+  }
+  if (!navigator.onLine) {
+    setSyncBadge('Offline');
+    if (!silent) alert('Perangkat sedang offline. Sambungkan internet untuk menarik data.');
+    return;
+  }
+  setSyncBadge('Mengambil...');
+  try {
+    const res = await fetch(url);
+    const json = await res.json();
+    if (json.status === 'ok' && json.data) {
+      const savedUrl = url;
+      state = json.data;
+      if (!state.profil) state.profil = {};
+      state.profil.gasUrl = savedUrl;
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      refreshAllUI();
+      setSyncBadge('Tersinkron ✓');
+      if (!silent) alert('Data terbaru berhasil ditarik dari Google Sheets!');
+    } else if (json.status === 'empty') {
+      setSyncBadge('Cloud Kosong');
+      if (!silent) alert('Data di Google Sheets masih kosong. Klik "Simpan & Kirim ke Cloud" dari perangkat utama Anda terlebih dahulu.');
+    }
+  } catch (err) {
+    setSyncBadge('Gagal Tarik');
+    if (!silent) alert('Gagal terhubung ke Google Apps Script. Pastikan URL benar dan akses deployment diatur ke "Anyone".');
+  }
+}
+
+function saveState(shouldPush = true) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  updateHeaderInfo();
+  if (shouldPush) pushToCloud();
 }
 
 function esc(str) {
   return String(str || '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+}
+
+function refreshAllUI() {
+  updateHeaderInfo();
+  renderMapelSelectors();
+  onMapelChange();
+  renderMaster();
+  renderRekap();
 }
 
 // NAVIGASI TAB
@@ -78,23 +149,29 @@ document.querySelectorAll('.nav-btn').forEach(btn => {
   });
 });
 
+// TOMBOL SYNC DI HEADER
+document.getElementById('btn-sync-now').addEventListener('click', () => pullFromCloud(false));
+
 // INISIALISASI FORM JURNAL
 function initJurnalForm() {
   const today = new Date().toISOString().split('T')[0];
   document.getElementById('j-tanggal').value = today;
   document.getElementById('r-bulan').value = today.slice(0, 7);
 
-  // Toggle Deep Learning chips
   document.querySelectorAll('#dl-chips .chip').forEach(chip => {
     chip.addEventListener('click', () => chip.classList.toggle('active'));
   });
 
-  renderMapelSelectors();
-  onMapelChange();
+  refreshAllUI();
+  if (state.profil && state.profil.gasUrl) {
+    pullFromCloud(true);
+  } else {
+    setSyncBadge('Lokal');
+  }
 }
 
 function renderMapelSelectors() {
-  const opts = state.mapel.map(m => `<option value="${m.id}">${esc(m.nama)} (${m.kategori})</option>`).join('');
+  const opts = (state.mapel || []).map(m => `<option value="${m.id}">${esc(m.nama)} (${m.kategori})</option>`).join('');
   document.getElementById('j-mapel').innerHTML = opts;
   document.getElementById('k-mapel').innerHTML = opts;
   document.getElementById('a-mapel').innerHTML = opts;
@@ -103,10 +180,13 @@ function renderMapelSelectors() {
 
 function onMapelChange() {
   const mapelId = document.getElementById('j-mapel').value;
-  const mapelObj = state.mapel.find(m => m.id === mapelId);
-  if (!mapelObj) return;
+  const mapelObj = (state.mapel || []).find(m => m.id === mapelId);
+  if (!mapelObj) {
+    document.getElementById('j-kelas').innerHTML = `<option value="">Belum ada mapel</option>`;
+    onKelasChange();
+    return;
+  }
 
-  // Update label & preset metode (Umum vs Kejuruan)
   document.getElementById('kategori-label').textContent = mapelObj.kategori;
   const presets = METODE_PRESETS[mapelObj.kategori] || METODE_PRESETS.Umum;
   const metodeBox = document.getElementById('metode-chips');
@@ -120,8 +200,7 @@ function onMapelChange() {
     });
   });
 
-  // Update Dropdown ATP (jika ada)
-  const atpList = state.atp.filter(a => a.idMapel === mapelId);
+  const atpList = (state.atp || []).filter(a => a.idMapel === mapelId);
   const tpWrap = document.getElementById('j-tp-wrapper');
   const tpSel = document.getElementById('j-tp-select');
   if (atpList.length > 0) {
@@ -133,8 +212,7 @@ function onMapelChange() {
     tpSel.innerHTML = '';
   }
 
-  // Update Kelas sesuai Mapel
-  const kelasList = state.kelas.filter(k => k.idMapel === mapelId);
+  const kelasList = (state.kelas || []).filter(k => k.idMapel === mapelId);
   document.getElementById('j-kelas').innerHTML = kelasList.length
     ? kelasList.map(k => `<option value="${k.id}">${esc(k.nama)}</option>`).join('')
     : `<option value="">Belum ada kelas</option>`;
@@ -144,10 +222,10 @@ function onMapelChange() {
 
 function onKelasChange() {
   const kelasId = document.getElementById('j-kelas').value;
-  const kelasObj = state.kelas.find(k => k.id === kelasId);
+  const kelasObj = (state.kelas || []).find(k => k.id === kelasId);
   currentAbsensi = {};
 
-  if (!kelasObj || !kelasObj.siswa.length) {
+  if (!kelasObj || !kelasObj.siswa || !kelasObj.siswa.length) {
     document.getElementById('absen-list').innerHTML = '<small>Belum ada data siswa di kelas ini.</small>';
     updateAbsenSummary();
     return;
@@ -247,7 +325,7 @@ document.getElementById('btn-simpan-jurnal').addEventListener('click', () => {
   };
 
   state.jurnal.unshift(entry);
-  saveState({ action: 'save_jurnal', payload: entry });
+  saveState(true);
 
   document.getElementById('j-materi').value = '';
   document.getElementById('j-refleksi').value = '';
@@ -257,24 +335,24 @@ document.getElementById('btn-simpan-jurnal').addEventListener('click', () => {
 
 // MASTER DATA & PROFIL
 function renderMaster() {
-  const p = state.profil;
-  document.getElementById('p-nama').value = p.nama;
-  document.getElementById('p-nip').value = p.nip;
-  document.getElementById('p-sekolah').value = p.sekolah;
-  document.getElementById('p-kepsek').value = p.kepsek;
-  document.getElementById('p-nip-kepsek').value = p.nipKepsek;
-  document.getElementById('p-ta').value = p.ta;
-  document.getElementById('p-semester').value = p.semester;
+  const p = state.profil || {};
+  document.getElementById('p-nama').value = p.nama || '';
+  document.getElementById('p-nip').value = p.nip || '';
+  document.getElementById('p-sekolah').value = p.sekolah || '';
+  document.getElementById('p-kepsek').value = p.kepsek || '';
+  document.getElementById('p-nip-kepsek').value = p.nipKepsek || '';
+  document.getElementById('p-ta').value = p.ta || '';
+  document.getElementById('p-semester').value = p.semester || 'Ganjil';
   document.getElementById('p-gas-url').value = p.gasUrl || '';
 
-  document.getElementById('list-mapel').innerHTML = state.mapel.map(m => `
+  document.getElementById('list-mapel').innerHTML = (state.mapel || []).map(m => `
     <div class="list-item">
       <span><strong>${esc(m.nama)}</strong> <span class="tag-pill">${m.kategori}</span></span>
       <button type="button" class="btn-danger btn-xs" onclick="deleteMapel('${m.id}')">Hapus</button>
     </div>
   `).join('');
 
-  document.getElementById('list-kelas').innerHTML = state.kelas.map(k => {
+  document.getElementById('list-kelas').innerHTML = (state.kelas || []).map(k => {
     const m = state.mapel.find(x => x.id === k.idMapel);
     return `
       <div class="list-item">
@@ -284,7 +362,7 @@ function renderMaster() {
     `;
   }).join('');
 
-  document.getElementById('list-atp').innerHTML = state.atp.map(a => {
+  document.getElementById('list-atp').innerHTML = (state.atp || []).map(a => {
     const m = state.mapel.find(x => x.id === a.idMapel);
     return `
       <div class="list-item">
@@ -306,8 +384,17 @@ document.getElementById('btn-save-profil').addEventListener('click', () => {
     semester: document.getElementById('p-semester').value,
     gasUrl: document.getElementById('p-gas-url').value.trim()
   };
-  saveState({ action: 'save_profil', payload: state.profil });
+  saveState(true);
   alert('Profil guru & pengaturan laporan disimpan.');
+});
+
+document.getElementById('btn-pull-cloud').addEventListener('click', () => {
+  const inputUrl = document.getElementById('p-gas-url').value.trim();
+  if (inputUrl) {
+    state.profil.gasUrl = inputUrl;
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  }
+  pullFromCloud(false);
 });
 
 document.getElementById('btn-add-mapel').addEventListener('click', () => {
@@ -315,7 +402,7 @@ document.getElementById('btn-add-mapel').addEventListener('click', () => {
   if (!nama) return;
   state.mapel.push({ id: 'm_' + Date.now(), nama, kategori: document.getElementById('m-kategori').value });
   document.getElementById('m-nama').value = '';
-  saveState(); renderMapelSelectors(); renderMaster(); onMapelChange();
+  saveState(true); renderMapelSelectors(); renderMaster(); onMapelChange();
 });
 
 document.getElementById('btn-add-kelas').addEventListener('click', () => {
@@ -331,7 +418,7 @@ document.getElementById('btn-add-kelas').addEventListener('click', () => {
   state.kelas.push({ id: 'k_' + Date.now(), idMapel, nama, siswa });
   document.getElementById('k-nama').value = '';
   document.getElementById('k-siswa').value = '';
-  saveState(); renderMaster(); onMapelChange();
+  saveState(true); renderMaster(); onMapelChange();
 });
 
 document.getElementById('btn-add-atp').addEventListener('click', () => {
@@ -343,19 +430,19 @@ document.getElementById('btn-add-atp').addEventListener('click', () => {
   state.atp.push({ id: 'tp_' + Date.now(), idMapel, elemen, kode, deskripsi });
   document.getElementById('a-kode').value = '';
   document.getElementById('a-deskripsi').value = '';
-  saveState(); renderMaster(); onMapelChange();
+  saveState(true); renderMaster(); onMapelChange();
 });
 
-window.deleteMapel = id => { state.mapel = state.mapel.filter(m => m.id !== id); saveState(); renderMapelSelectors(); renderMaster(); onMapelChange(); };
-window.deleteKelas = id => { state.kelas = state.kelas.filter(k => k.id !== id); saveState(); renderMaster(); onMapelChange(); };
-window.deleteAtp = id => { state.atp = state.atp.filter(a => a.id !== id); saveState(); renderMaster(); onMapelChange(); };
+window.deleteMapel = id => { state.mapel = state.mapel.filter(m => m.id !== id); saveState(true); renderMapelSelectors(); renderMaster(); onMapelChange(); };
+window.deleteKelas = id => { state.kelas = state.kelas.filter(k => k.id !== id); saveState(true); renderMaster(); onMapelChange(); };
+window.deleteAtp = id => { state.atp = state.atp.filter(a => a.id !== id); saveState(true); renderMaster(); onMapelChange(); };
 
 // REKAP & FILTER
 function getFilteredJurnal() {
   const bulan = document.getElementById('r-bulan').value;
   const mapel = document.getElementById('r-mapel').value;
   const kelas = document.getElementById('r-kelas').value;
-  return state.jurnal.filter(j => {
+  return (state.jurnal || []).filter(j => {
     if (bulan && !j.tanggal.startsWith(bulan)) return false;
     if (mapel !== 'ALL' && j.idMapel !== mapel) return false;
     if (kelas !== 'ALL' && j.idKelas !== kelas) return false;
@@ -365,7 +452,7 @@ function getFilteredJurnal() {
 
 function renderRekap() {
   const mapelFilter = document.getElementById('r-mapel').value;
-  const kelasOpts = state.kelas
+  const kelasOpts = (state.kelas || [])
     .filter(k => mapelFilter === 'ALL' || k.idMapel === mapelFilter)
     .map(k => `<option value="${k.id}">${esc(k.nama)}</option>`).join('');
   const prevKelas = document.getElementById('r-kelas').value;
@@ -377,7 +464,7 @@ function renderRekap() {
   document.getElementById('rekap-list').innerHTML = list.length ? list.map(j => {
     const m = state.mapel.find(x => x.id === j.idMapel);
     const k = state.kelas.find(x => x.id === j.idKelas);
-    const absenText = j.detailAbsen.length
+    const absenText = (j.detailAbsen || []).length
       ? j.detailAbsen.map(a => `${a.nama} (${a.status}${a.note ? ': ' + a.note : ''})`).join(', ')
       : 'Nihil (Hadir Semua)';
     return `
@@ -386,7 +473,7 @@ function renderRekap() {
           <strong>${j.tanggal} (Jam ${esc(j.jam)}) • ${k ? esc(k.nama) : '-'}</strong>
           <button type="button" class="btn-danger btn-xs" onclick="deleteJurnal('${j.id}')">Hapus</button>
         </div>
-        <small>${m ? esc(m.nama) : '-'} | Metode: ${esc(j.metode)} | DL: ${j.deepLearning.join(', ')}</small>
+        <small>${m ? esc(m.nama) : '-'} | Metode: ${esc(j.metode)} | DL: ${(j.deepLearning || []).join(', ')}</small>
         <div><strong>Materi:</strong> ${esc(j.materi)}</div>
         <small><strong>Presensi:</strong> H:${j.rekap.H} S:${j.rekap.S} I:${j.rekap.I} A:${j.rekap.A} D:${j.rekap.D} — <em>${esc(absenText)}</em></small>
       </div>
@@ -394,7 +481,7 @@ function renderRekap() {
   }).join('') : '<small>Tidak ada data jurnal pada filter ini.</small>';
 }
 
-window.deleteJurnal = id => { state.jurnal = state.jurnal.filter(j => j.id !== id); saveState(); renderRekap(); };
+window.deleteJurnal = id => { state.jurnal = state.jurnal.filter(j => j.id !== id); saveState(true); renderRekap(); };
 ['r-bulan', 'r-mapel', 'r-kelas'].forEach(id => document.getElementById(id).addEventListener('change', renderRekap));
 
 // EKSPOR PDF A4 LANDSCAPE
@@ -406,7 +493,7 @@ document.getElementById('btn-export-pdf').addEventListener('click', () => {
   const tbody = rows.map((j, i) => {
     const m = state.mapel.find(x => x.id === j.idMapel);
     const k = state.kelas.find(x => x.id === j.idKelas);
-    const tidakHadir = j.detailAbsen.length
+    const tidakHadir = (j.detailAbsen || []).length
       ? j.detailAbsen.map(a => `${a.nama} (${a.status})`).join(', ')
       : '-';
     return `
@@ -415,7 +502,7 @@ document.getElementById('btn-export-pdf').addEventListener('click', () => {
         <td>${j.tanggal}<br><small>Jam ${esc(j.jam)}</small></td>
         <td>${m ? esc(m.nama) : '-'}<br><strong>${k ? esc(k.nama) : '-'}</strong></td>
         <td>${j.tp ? `<small><em>${esc(j.tp)}</em></small><br>` : ''}${esc(j.materi)}</td>
-        <td>${esc(j.metode)}<br><small>[${j.deepLearning.join(', ')}]</small></td>
+        <td>${esc(j.metode)}<br><small>[${(j.deepLearning || []).join(', ')}]</small></td>
         <td>H:${j.rekap.H} S:${j.rekap.S} I:${j.rekap.I} A:${j.rekap.A} D:${j.rekap.D}<br><small>Absen: ${esc(tidakHadir)}</small></td>
         <td>${esc(j.refleksi || '-')}</td>
       </tr>
@@ -460,13 +547,13 @@ document.getElementById('btn-export-pdf').addEventListener('click', () => {
 document.getElementById('btn-export-xlsx').addEventListener('click', async () => {
   const rows = getFilteredJurnal();
   if (!rows.length) return alert('Tidak ada data untuk diekspor.');
-  if (typeof ExcelJS === 'undefined') return alert('Modul Excel masih dimuat, pastikan terhubung internet sekali untuk cache.');
+  if (typeof ExcelJS === 'undefined') return alert('Modul Excel masih dimuat, pastikan terhubung internet.');
 
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet('Jurnal Mengajar', {
     pageSetup: {
-      paperSize: 9,             // A4
-      orientation: 'landscape', // A4 Landscape
+      paperSize: 9,
+      orientation: 'landscape',
       fitToPage: true,
       fitToWidth: 1,
       fitToHeight: 0,
@@ -475,7 +562,7 @@ document.getElementById('btn-export-xlsx').addEventListener('click', async () =>
   });
 
   const p = state.profil;
-  ws.addRow([`JURNAL MENGAJAR & PRESENSI - ${p.sekolah.toUpperCase()}`]);
+  ws.addRow([`JURNAL MENGAJAR & PRESENSI - ${(p.sekolah || '').toUpperCase()}`]);
   ws.addRow([`Guru: ${p.nama} (NIP: ${p.nip}) | TA: ${p.ta} | Semester: ${p.semester}`]);
   ws.addRow([]);
 
@@ -489,10 +576,10 @@ document.getElementById('btn-export-xlsx').addEventListener('click', async () =>
   rows.forEach((j, idx) => {
     const m = state.mapel.find(x => x.id === j.idMapel);
     const k = state.kelas.find(x => x.id === j.idKelas);
-    const absenStr = j.detailAbsen.map(a => `${a.nama} (${a.status}${a.note ? ': ' + a.note : ''})`).join('; ') || '-';
+    const absenStr = (j.detailAbsen || []).map(a => `${a.nama} (${a.status}${a.note ? ': ' + a.note : ''})`).join('; ') || '-';
     const r = ws.addRow([
       idx + 1, j.tanggal, j.jam, m ? m.nama : '-', k ? k.nama : '-',
-      (j.tp ? `[${j.tp}] ` : '') + j.materi, j.metode, j.deepLearning.join(', '),
+      (j.tp ? `[${j.tp}] ` : '') + j.materi, j.metode, (j.deepLearning || []).join(', '),
       j.rekap.H, j.rekap.S, j.rekap.I, j.rekap.A, j.rekap.D, absenStr, j.refleksi || '-'
     ]);
     r.eachCell(cell => {
@@ -515,7 +602,7 @@ document.getElementById('btn-export-xlsx').addEventListener('click', async () =>
   a.click();
 });
 
-// BACKUP & RESET
+// BACKUP, IMPOR JSON, & RESET
 document.getElementById('btn-backup-json').addEventListener('click', () => {
   const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
@@ -524,18 +611,42 @@ document.getElementById('btn-backup-json').addEventListener('click', () => {
   a.click();
 });
 
+document.getElementById('btn-import-json').addEventListener('click', () => {
+  document.getElementById('import-json-file').click();
+});
+
+document.getElementById('import-json-file').addEventListener('change', e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = ev => {
+    try {
+      const imported = JSON.parse(ev.target.result);
+      if (imported && imported.profil && Array.isArray(imported.mapel)) {
+        state = imported;
+        saveState(true);
+        refreshAllUI();
+        alert('Data berhasil diimpor!');
+      } else {
+        alert('Format file JSON tidak valid.');
+      }
+    } catch (err) {
+      alert('Gagal membaca file JSON.');
+    }
+  };
+  reader.readAsText(file);
+});
+
 document.getElementById('btn-reset-demo').addEventListener('click', () => {
   if (confirm('Hapus semua data dan kembalikan ke contoh awal?')) {
     localStorage.removeItem(STORAGE_KEY);
     state = loadState();
-    initJurnalForm(); renderMaster();
+    initJurnalForm();
   }
 });
 
-// REGISTER SERVICE WORKER (PWA OFFLINE)
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 
 initJurnalForm();
-renderMaster();
