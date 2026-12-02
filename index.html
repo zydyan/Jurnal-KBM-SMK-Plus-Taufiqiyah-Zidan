@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <meta name="theme-color" content="#0f766e" />
+  <title>JurnalKBM — Jurnal Mengajar & Presensi</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="stylesheet" href="style.css" />
+  <!-- Library ExcelJS untuk ekspor .xlsx format A4 Landscape -->
+  <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div id="app-shell">
+    <!-- HEADER -->
+    <header class="topbar">
+      <div>
+        <h1>JurnalKBM</h1>
+        <small id="header-subtitle">Kurikulum Merdeka & Deep Learning</small>
+      </div>
+      <span id="sync-badge" class="badge-offline">Lokal / Offline</span>
+    </header>
+
+    <!-- VIEW 1: JURNAL & 1-TAP ABSENSI -->
+    <main id="view-jurnal" class="view active">
+      <section class="card">
+        <div class="grid-2">
+          <div class="form-group">
+            <label for="j-tanggal">Tanggal</label>
+            <input type="date" id="j-tanggal" />
+          </div>
+          <div class="form-group">
+            <label for="j-jam">Jam Ke-</label>
+            <input type="text" id="j-jam" placeholder="Contoh: 1 - 4" value="1 - 2" />
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="form-group">
+            <label for="j-mapel">Mata Pelajaran</label>
+            <select id="j-mapel"></select>
+          </div>
+          <div class="form-group">
+            <label for="j-kelas">Kelas / Rombel</label>
+            <select id="j-kelas"></select>
+          </div>
+        </div>
+
+        <!-- Dropdown ATP muncul otomatis jika mapel memiliki Bank CP/ATP -->
+        <div class="form-group hidden" id="j-tp-wrapper">
+          <label for="j-tp-select">Pilih Tujuan Pembelajaran (ATP)</label>
+          <select id="j-tp-select"></select>
+        </div>
+
+        <div class="form-group">
+          <label for="j-materi">Topik / Materi Pembelajaran</label>
+          <input type="text" id="j-materi" placeholder="Contoh: Normalisasi Database / Teks Eksposisi" />
+        </div>
+
+        <div class="form-group">
+          <label>Pendekatan Deep Learning (Bisa pilih lebih dari 1)</label>
+          <div class="chip-group" id="dl-chips">
+            <button type="button" class="chip active" data-val="Mindful">Mindful (Berkesadaran)</button>
+            <button type="button" class="chip" data-val="Meaningful">Meaningful (Bermakna)</button>
+            <button type="button" class="chip" data-val="Joyful">Joyful (Menggembirakan)</button>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label>Metode Pembelajaran <span id="kategori-label" class="tag-pill"></span></label>
+          <div class="chip-group" id="metode-chips"></div>
+        </div>
+
+        <div class="form-group">
+          <label for="j-refleksi">Catatan Refleksi / Kendala Kelas (Opsional)</label>
+          <textarea id="j-refleksi" rows="2" placeholder="Contoh: Praktikum berjalan lancar, 2 siswa perlu pendampingan..."></textarea>
+        </div>
+      </section>
+
+      <!-- ABSENSI TERINTEGRASI -->
+      <section class="card">
+        <div class="section-header">
+          <h2>Presensi Siswa</h2>
+          <small>Ketuk status: H → S → I → A → D</small>
+        </div>
+        <div id="absen-summary" class="summary-bar">Hadir: 0 | Sakit: 0 | Izin: 0 | Alfa: 0 | Dispen: 0</div>
+        <div id="absen-list" class="student-list"></div>
+      </section>
+
+      <button type="button" id="btn-simpan-jurnal" class="btn-primary btn-block">Simpan Jurnal & Presensi</button>
+    </main>
+
+    <!-- VIEW 2: REKAP & EKSPOR A4 LANDSCAPE -->
+    <main id="view-rekap" class="view">
+      <section class="card">
+        <h2>Filter & Ekspor Laporan (A4 Landscape)</h2>
+        <div class="grid-3">
+          <div class="form-group">
+            <label for="r-bulan">Bulan</label>
+            <input type="month" id="r-bulan" />
+          </div>
+          <div class="form-group">
+            <label for="r-mapel">Mapel</label>
+            <select id="r-mapel"></select>
+          </div>
+          <div class="form-group">
+            <label for="r-kelas">Kelas</label>
+            <select id="r-kelas"></select>
+          </div>
+        </div>
+
+        <div class="grid-2 mt-8">
+          <button type="button" id="btn-export-pdf" class="btn-secondary">Cetak / PDF (A4 Landscape)</button>
+          <button type="button" id="btn-export-xlsx" class="btn-primary">Unduh Excel .xlsx (A4 Landscape)</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="section-header">
+          <h2>Riwayat Jurnal Tersimpan</h2>
+          <span id="rekap-count" class="tag-pill">0 Entri</span>
+        </div>
+        <div id="rekap-list" class="history-list"></div>
+      </section>
+    </main>
+
+    <!-- VIEW 3: MASTER DATA, PROFIL, & BANK CP/ATP -->
+    <main id="view-master" class="view">
+      <!-- Profil Guru & Kop Laporan -->
+      <section class="card">
+        <h2>1. Profil Guru & Kop Laporan</h2>
+        <div class="grid-2">
+          <div class="form-group"><label>Nama Guru</label><input type="text" id="p-nama" /></div>
+          <div class="form-group"><label>NIP / NUPTK</label><input type="text" id="p-nip" /></div>
+        </div>
+        <div class="form-group"><label>Nama Sekolah</label><input type="text" id="p-sekolah" /></div>
+        <div class="grid-2">
+          <div class="form-group"><label>Nama Kepala Sekolah</label><input type="text" id="p-kepsek" /></div>
+          <div class="form-group"><label>NIP Kepala Sekolah</label><input type="text" id="p-nip-kepsek" /></div>
+        </div>
+        <div class="grid-2">
+          <div class="form-group"><label>Tahun Ajaran</label><input type="text" id="p-ta" placeholder="2026/2027" /></div>
+          <div class="form-group">
+            <label>Semester</label>
+            <select id="p-semester">
+              <option value="Ganjil">Ganjil</option>
+              <option value="Genap">Genap</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label>URL Google Apps Script (Opsional untuk Cloud Sync)</label>
+          <input type="url" id="p-gas-url" placeholder="https://script.google.com/macros/s/.../exec" />
+        </div>
+        <button type="button" id="btn-save-profil" class="btn-primary">Simpan Profil</button>
+      </section>
+
+      <!-- Kelola Mata Pelajaran -->
+      <section class="card">
+        <h2>2. Mata Pelajaran (Umum & Kejuruan)</h2>
+        <div class="grid-2">
+          <div class="form-group"><label>Nama Mapel</label><input type="text" id="m-nama" placeholder="Contoh: Basis Data / Matematika" /></div>
+          <div class="form-group">
+            <label>Rumpun Mapel</label>
+            <select id="m-kategori">
+              <option value="Kejuruan">Kejuruan (Praktikum/TeFa/PKK)</option>
+              <option value="Umum">Umum (Normatif/Adaptif)</option>
+            </select>
+          </div>
+        </div>
+        <button type="button" id="btn-add-mapel" class="btn-secondary">+ Tambah Mapel</button>
+        <div id="list-mapel" class="mini-list mt-8"></div>
+      </section>
+
+      <!-- Kelola Kelas & Siswa -->
+      <section class="card">
+        <h2>3. Kelas & Daftar Siswa</h2>
+        <div class="grid-2">
+          <div class="form-group"><label>Pilih Mapel</label><select id="k-mapel"></select></div>
+          <div class="form-group"><label>Nama Kelas</label><input type="text" id="k-nama" placeholder="Contoh: XI RPL 1" /></div>
+        </div>
+        <div class="form-group">
+          <label>Daftar Siswa (Paste dari Excel: 1 nama per baris)</label>
+          <textarea id="k-siswa" rows="4" placeholder="Ahmad Fauzi&#10;Budi Santoso&#10;Citra Lestari"></textarea>
+        </div>
+        <button type="button" id="btn-add-kelas" class="btn-secondary">+ Simpan Kelas & Siswa</button>
+        <div id="list-kelas" class="mini-list mt-8"></div>
+      </section>
+
+      <!-- Bank CP & ATP Jangka Panjang -->
+      <section class="card">
+        <h2>4. Bank CP & ATP (Opsional Jangka Panjang)</h2>
+        <div class="grid-2">
+          <div class="form-group"><label>Pilih Mapel</label><select id="a-mapel"></select></div>
+          <div class="form-group"><label>Kode TP</label><input type="text" id="a-kode" placeholder="Contoh: TP.1.1" /></div>
+        </div>
+        <div class="form-group"><label>Elemen CP</label><input type="text" id="a-elemen" placeholder="Contoh: Pemrograman Terstruktur" /></div>
+        <div class="form-group"><label>Deskripsi Tujuan Pembelajaran (TP)</label><input type="text" id="a-deskripsi" placeholder="Peserta didik mampu merancang struktur tabel..." /></div>
+        <button type="button" id="btn-add-atp" class="btn-secondary">+ Tambah TP ke ATP</button>
+        <div id="list-atp" class="mini-list mt-8"></div>
+      </section>
+
+      <!-- Backup / Reset -->
+      <section class="card">
+        <h2>Cadangan Data Lokal (JSON)</h2>
+        <div class="grid-2">
+          <button type="button" id="btn-backup-json" class="btn-secondary">Unduh Backup JSON</button>
+          <button type="button" id="btn-reset-demo" class="btn-danger">Reset ke Data Awal</button>
+        </div>
+      </section>
+    </main>
+
+    <!-- BOTTOM NAVIGATION -->
+    <nav class="bottom-nav">
+      <button type="button" class="nav-btn active" data-target="view-jurnal">Jurnal & Absen</button>
+      <button type="button" class="nav-btn" data-target="view-rekap">Rekap & Ekspor</button>
+      <button type="button" class="nav-btn" data-target="view-master">Master & ATP</button>
+    </nav>
+  </div>
+
+  <!-- AREA KHUSUS CETAK PDF A4 LANDSCAPE -->
+  <div id="print-area"></div>
+</body>
+</html>

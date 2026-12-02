@@ -1,0 +1,541 @@
+const STORAGE_KEY = 'jurnalkbm_v1';
+const STATUS_CYCLE = ['H', 'S', 'I', 'A', 'D'];
+const METODE_PRESETS = {
+  Kejuruan: ['PjBL (Project-Based)', 'Teaching Factory (TeFa)', 'Praktikum Lab/Bengkel', 'Demonstrasi & Simulasi', 'Uji Kompetensi / QC'],
+  Umum: ['Problem-Based Learning', 'Diskusi & Presentasi', 'Literasi & Numerasi', 'Eksplorasi Konsep', 'Asesmen Formatif / Kuis']
+};
+
+const defaultData = {
+  profil: {
+    nama: 'Nama Guru, S.Pd.',
+    nip: '19950101 202203 1 001',
+    sekolah: 'SMK Negeri / Swasta',
+    kepsek: 'Nama Kepala Sekolah, M.Pd.',
+    nipKepsek: '19750101 200003 1 002',
+    ta: '2026/2027',
+    semester: 'Ganjil',
+    gasUrl: ''
+  },
+  mapel: [
+    { id: 'm1', nama: 'Pemrograman & Basis Data', kategori: 'Kejuruan' },
+    { id: 'm2', nama: 'Matematika / Mapel Umum', kategori: 'Umum' }
+  ],
+  kelas: [
+    {
+      id: 'k1', idMapel: 'm1', nama: 'XI RPL 1',
+      siswa: [
+        { nis: '001', nama: 'Ahmad Fauzi' },
+        { nis: '002', nama: 'Budi Santoso' },
+        { nis: '003', nama: 'Citra Lestari' }
+      ]
+    },
+    {
+      id: 'k2', idMapel: 'm2', nama: 'X TKJ 1',
+      siswa: [
+        { nis: '101', nama: 'Dewi Anggraini' },
+        { nis: '102', nama: 'Eko Prasetyo' }
+      ]
+    }
+  ],
+  atp: [
+    { id: 'tp1', idMapel: 'm1', elemen: 'Basis Data', kode: 'TP.1.1', deskripsi: 'Merancang Entity Relationship Diagram (ERD) dan normalisasi tabel.' }
+  ],
+  jurnal: []
+};
+
+let state = loadState();
+let currentAbsensi = {}; // { indexSiswa: { status: 'H', note: '' } }
+
+function loadState() {
+  const raw = localStorage.getItem(STORAGE_KEY);
+  return raw ? JSON.parse(raw) : structuredClone(defaultData);
+}
+
+function saveState(syncPayload = null) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  if (syncPayload && state.profil.gasUrl) {
+    fetch(state.profil.gasUrl, {
+      method: 'POST',
+      mode: 'no-cors',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(syncPayload)
+    }).catch(() => {});
+  }
+}
+
+function esc(str) {
+  return String(str || '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+}
+
+// NAVIGASI TAB
+document.querySelectorAll('.nav-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById(btn.dataset.target).classList.add('active');
+    if (btn.dataset.target === 'view-rekap') renderRekap();
+  });
+});
+
+// INISIALISASI FORM JURNAL
+function initJurnalForm() {
+  const today = new Date().toISOString().split('T')[0];
+  document.getElementById('j-tanggal').value = today;
+  document.getElementById('r-bulan').value = today.slice(0, 7);
+
+  // Toggle Deep Learning chips
+  document.querySelectorAll('#dl-chips .chip').forEach(chip => {
+    chip.addEventListener('click', () => chip.classList.toggle('active'));
+  });
+
+  renderMapelSelectors();
+  onMapelChange();
+}
+
+function renderMapelSelectors() {
+  const opts = state.mapel.map(m => `<option value="${m.id}">${esc(m.nama)} (${m.kategori})</option>`).join('');
+  document.getElementById('j-mapel').innerHTML = opts;
+  document.getElementById('k-mapel').innerHTML = opts;
+  document.getElementById('a-mapel').innerHTML = opts;
+  document.getElementById('r-mapel').innerHTML = `<option value="ALL">Semua Mapel</option>` + opts;
+}
+
+function onMapelChange() {
+  const mapelId = document.getElementById('j-mapel').value;
+  const mapelObj = state.mapel.find(m => m.id === mapelId);
+  if (!mapelObj) return;
+
+  // Update label & preset metode (Umum vs Kejuruan)
+  document.getElementById('kategori-label').textContent = mapelObj.kategori;
+  const presets = METODE_PRESETS[mapelObj.kategori] || METODE_PRESETS.Umum;
+  const metodeBox = document.getElementById('metode-chips');
+  metodeBox.innerHTML = presets.map((p, idx) =>
+    `<button type="button" class="chip ${idx === 0 ? 'active' : ''}" data-val="${esc(p)}">${esc(p)}</button>`
+  ).join('');
+  metodeBox.querySelectorAll('.chip').forEach(c => {
+    c.addEventListener('click', () => {
+      metodeBox.querySelectorAll('.chip').forEach(x => x.classList.remove('active'));
+      c.classList.add('active');
+    });
+  });
+
+  // Update Dropdown ATP (jika ada)
+  const atpList = state.atp.filter(a => a.idMapel === mapelId);
+  const tpWrap = document.getElementById('j-tp-wrapper');
+  const tpSel = document.getElementById('j-tp-select');
+  if (atpList.length > 0) {
+    tpWrap.classList.remove('hidden');
+    tpSel.innerHTML = `<option value="">-- Tanpa Tautan ATP / Input Manual --</option>` +
+      atpList.map(a => `<option value="${esc(a.kode + ' - ' + a.deskripsi)}">[${esc(a.kode)}] ${esc(a.deskripsi)}</option>`).join('');
+  } else {
+    tpWrap.classList.add('hidden');
+    tpSel.innerHTML = '';
+  }
+
+  // Update Kelas sesuai Mapel
+  const kelasList = state.kelas.filter(k => k.idMapel === mapelId);
+  document.getElementById('j-kelas').innerHTML = kelasList.length
+    ? kelasList.map(k => `<option value="${k.id}">${esc(k.nama)}</option>`).join('')
+    : `<option value="">Belum ada kelas</option>`;
+
+  onKelasChange();
+}
+
+function onKelasChange() {
+  const kelasId = document.getElementById('j-kelas').value;
+  const kelasObj = state.kelas.find(k => k.id === kelasId);
+  currentAbsensi = {};
+
+  if (!kelasObj || !kelasObj.siswa.length) {
+    document.getElementById('absen-list').innerHTML = '<small>Belum ada data siswa di kelas ini.</small>';
+    updateAbsenSummary();
+    return;
+  }
+
+  kelasObj.siswa.forEach((_, idx) => { currentAbsensi[idx] = { status: 'H', note: '' }; });
+  renderAbsenList(kelasObj.siswa);
+}
+
+function renderAbsenList(siswaArr) {
+  const container = document.getElementById('absen-list');
+  container.innerHTML = siswaArr.map((s, idx) => {
+    const st = currentAbsensi[idx].status;
+    return `
+      <div class="student-row">
+        <div class="student-info">
+          <span class="student-name">${idx + 1}. ${esc(s.nama)}</span>
+          <input type="text" class="student-note ${st === 'H' ? 'hidden' : ''}"
+            data-idx="${idx}" placeholder="Keterangan (misal: Sakit / Dispen LKS)..."
+            value="${esc(currentAbsensi[idx].note)}" />
+        </div>
+        <button type="button" class="status-btn st-${st}" data-idx="${idx}">${st}</button>
+      </div>
+    `;
+  }).join('');
+
+  container.querySelectorAll('.status-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const idx = btn.dataset.idx;
+      const cur = currentAbsensi[idx].status;
+      const next = STATUS_CYCLE[(STATUS_CYCLE.indexOf(cur) + 1) % STATUS_CYCLE.length];
+      currentAbsensi[idx].status = next;
+      btn.textContent = next;
+      btn.className = `status-btn st-${next}`;
+      const noteInput = container.querySelector(`.student-note[data-idx="${idx}"]`);
+      if (next === 'H') {
+        noteInput.classList.add('hidden');
+        currentAbsensi[idx].note = '';
+      } else {
+        noteInput.classList.remove('hidden');
+      }
+      updateAbsenSummary();
+    });
+  });
+
+  container.querySelectorAll('.student-note').forEach(inp => {
+    inp.addEventListener('input', () => { currentAbsensi[inp.dataset.idx].note = inp.value; });
+  });
+
+  updateAbsenSummary();
+}
+
+function updateAbsenSummary() {
+  const counts = { H: 0, S: 0, I: 0, A: 0, D: 0 };
+  Object.values(currentAbsensi).forEach(v => { if (counts[v.status] !== undefined) counts[v.status]++; });
+  document.getElementById('absen-summary').textContent =
+    `Hadir: ${counts.H} | Sakit: ${counts.S} | Izin: ${counts.I} | Alfa: ${counts.A} | Dispen: ${counts.D}`;
+  return counts;
+}
+
+document.getElementById('j-mapel').addEventListener('change', onMapelChange);
+document.getElementById('j-kelas').addEventListener('change', onKelasChange);
+
+// SIMPAN JURNAL
+document.getElementById('btn-simpan-jurnal').addEventListener('click', () => {
+  const idMapel = document.getElementById('j-mapel').value;
+  const idKelas = document.getElementById('j-kelas').value;
+  const materi = document.getElementById('j-materi').value.trim();
+  if (!idMapel || !idKelas || !materi) return alert('Mohon lengkapi Mapel, Kelas, dan Materi Pembelajaran.');
+
+  const kelasObj = state.kelas.find(k => k.id === idKelas);
+  const dl = Array.from(document.querySelectorAll('#dl-chips .chip.active')).map(c => c.dataset.val);
+  const metodeEl = document.querySelector('#metode-chips .chip.active');
+  const counts = updateAbsenSummary();
+
+  const detailAbsen = [];
+  kelasObj.siswa.forEach((s, idx) => {
+    const rec = currentAbsensi[idx];
+    if (rec && rec.status !== 'H') {
+      detailAbsen.push({ nama: s.nama, status: rec.status, note: rec.note });
+    }
+  });
+
+  const entry = {
+    id: 'j_' + Date.now(),
+    tanggal: document.getElementById('j-tanggal').value,
+    jam: document.getElementById('j-jam').value.trim(),
+    idMapel,
+    idKelas,
+    tp: document.getElementById('j-tp-select').value || '',
+    materi,
+    deepLearning: dl,
+    metode: metodeEl ? metodeEl.dataset.val : '',
+    refleksi: document.getElementById('j-refleksi').value.trim(),
+    rekap: counts,
+    detailAbsen
+  };
+
+  state.jurnal.unshift(entry);
+  saveState({ action: 'save_jurnal', payload: entry });
+
+  document.getElementById('j-materi').value = '';
+  document.getElementById('j-refleksi').value = '';
+  onKelasChange();
+  alert('Jurnal dan presensi berhasil disimpan!');
+});
+
+// MASTER DATA & PROFIL
+function renderMaster() {
+  const p = state.profil;
+  document.getElementById('p-nama').value = p.nama;
+  document.getElementById('p-nip').value = p.nip;
+  document.getElementById('p-sekolah').value = p.sekolah;
+  document.getElementById('p-kepsek').value = p.kepsek;
+  document.getElementById('p-nip-kepsek').value = p.nipKepsek;
+  document.getElementById('p-ta').value = p.ta;
+  document.getElementById('p-semester').value = p.semester;
+  document.getElementById('p-gas-url').value = p.gasUrl || '';
+
+  document.getElementById('list-mapel').innerHTML = state.mapel.map(m => `
+    <div class="list-item">
+      <span><strong>${esc(m.nama)}</strong> <span class="tag-pill">${m.kategori}</span></span>
+      <button type="button" class="btn-danger btn-xs" onclick="deleteMapel('${m.id}')">Hapus</button>
+    </div>
+  `).join('');
+
+  document.getElementById('list-kelas').innerHTML = state.kelas.map(k => {
+    const m = state.mapel.find(x => x.id === k.idMapel);
+    return `
+      <div class="list-item">
+        <span><strong>${esc(k.nama)}</strong> (${m ? esc(m.nama) : '-'}) • ${k.siswa.length} Siswa</span>
+        <button type="button" class="btn-danger btn-xs" onclick="deleteKelas('${k.id}')">Hapus</button>
+      </div>
+    `;
+  }).join('');
+
+  document.getElementById('list-atp').innerHTML = state.atp.map(a => {
+    const m = state.mapel.find(x => x.id === a.idMapel);
+    return `
+      <div class="list-item">
+        <span><strong>[${esc(a.kode)}]</strong> ${esc(a.deskripsi)} <small>(${m ? esc(m.nama) : '-'})</small></span>
+        <button type="button" class="btn-danger btn-xs" onclick="deleteAtp('${a.id}')">Hapus</button>
+      </div>
+    `;
+  }).join('');
+}
+
+document.getElementById('btn-save-profil').addEventListener('click', () => {
+  state.profil = {
+    nama: document.getElementById('p-nama').value.trim(),
+    nip: document.getElementById('p-nip').value.trim(),
+    sekolah: document.getElementById('p-sekolah').value.trim(),
+    kepsek: document.getElementById('p-kepsek').value.trim(),
+    nipKepsek: document.getElementById('p-nip-kepsek').value.trim(),
+    ta: document.getElementById('p-ta').value.trim(),
+    semester: document.getElementById('p-semester').value,
+    gasUrl: document.getElementById('p-gas-url').value.trim()
+  };
+  saveState({ action: 'save_profil', payload: state.profil });
+  alert('Profil guru & pengaturan laporan disimpan.');
+});
+
+document.getElementById('btn-add-mapel').addEventListener('click', () => {
+  const nama = document.getElementById('m-nama').value.trim();
+  if (!nama) return;
+  state.mapel.push({ id: 'm_' + Date.now(), nama, kategori: document.getElementById('m-kategori').value });
+  document.getElementById('m-nama').value = '';
+  saveState(); renderMapelSelectors(); renderMaster(); onMapelChange();
+});
+
+document.getElementById('btn-add-kelas').addEventListener('click', () => {
+  const idMapel = document.getElementById('k-mapel').value;
+  const nama = document.getElementById('k-nama').value.trim();
+  const rawSiswa = document.getElementById('k-siswa').value.trim();
+  if (!idMapel || !nama || !rawSiswa) return alert('Isi mapel, nama kelas, dan daftar siswa.');
+
+  const siswa = rawSiswa.split('\n').map(l => l.trim()).filter(Boolean).map((line, i) => ({
+    nis: String(i + 1).padStart(3, '0'),
+    nama: line
+  }));
+  state.kelas.push({ id: 'k_' + Date.now(), idMapel, nama, siswa });
+  document.getElementById('k-nama').value = '';
+  document.getElementById('k-siswa').value = '';
+  saveState(); renderMaster(); onMapelChange();
+});
+
+document.getElementById('btn-add-atp').addEventListener('click', () => {
+  const idMapel = document.getElementById('a-mapel').value;
+  const kode = document.getElementById('a-kode').value.trim();
+  const elemen = document.getElementById('a-elemen').value.trim();
+  const deskripsi = document.getElementById('a-deskripsi').value.trim();
+  if (!idMapel || !kode || !deskripsi) return;
+  state.atp.push({ id: 'tp_' + Date.now(), idMapel, elemen, kode, deskripsi });
+  document.getElementById('a-kode').value = '';
+  document.getElementById('a-deskripsi').value = '';
+  saveState(); renderMaster(); onMapelChange();
+});
+
+window.deleteMapel = id => { state.mapel = state.mapel.filter(m => m.id !== id); saveState(); renderMapelSelectors(); renderMaster(); onMapelChange(); };
+window.deleteKelas = id => { state.kelas = state.kelas.filter(k => k.id !== id); saveState(); renderMaster(); onMapelChange(); };
+window.deleteAtp = id => { state.atp = state.atp.filter(a => a.id !== id); saveState(); renderMaster(); onMapelChange(); };
+
+// REKAP & FILTER
+function getFilteredJurnal() {
+  const bulan = document.getElementById('r-bulan').value;
+  const mapel = document.getElementById('r-mapel').value;
+  const kelas = document.getElementById('r-kelas').value;
+  return state.jurnal.filter(j => {
+    if (bulan && !j.tanggal.startsWith(bulan)) return false;
+    if (mapel !== 'ALL' && j.idMapel !== mapel) return false;
+    if (kelas !== 'ALL' && j.idKelas !== kelas) return false;
+    return true;
+  });
+}
+
+function renderRekap() {
+  const mapelFilter = document.getElementById('r-mapel').value;
+  const kelasOpts = state.kelas
+    .filter(k => mapelFilter === 'ALL' || k.idMapel === mapelFilter)
+    .map(k => `<option value="${k.id}">${esc(k.nama)}</option>`).join('');
+  const prevKelas = document.getElementById('r-kelas').value;
+  document.getElementById('r-kelas').innerHTML = `<option value="ALL">Semua Kelas</option>` + kelasOpts;
+  if (prevKelas) document.getElementById('r-kelas').value = prevKelas;
+
+  const list = getFilteredJurnal();
+  document.getElementById('rekap-count').textContent = `${list.length} Entri`;
+  document.getElementById('rekap-list').innerHTML = list.length ? list.map(j => {
+    const m = state.mapel.find(x => x.id === j.idMapel);
+    const k = state.kelas.find(x => x.id === j.idKelas);
+    const absenText = j.detailAbsen.length
+      ? j.detailAbsen.map(a => `${a.nama} (${a.status}${a.note ? ': ' + a.note : ''})`).join(', ')
+      : 'Nihil (Hadir Semua)';
+    return `
+      <div class="list-item" style="flex-direction:column; align-items:stretch;">
+        <div style="display:flex; justify-content:space-between;">
+          <strong>${j.tanggal} (Jam ${esc(j.jam)}) • ${k ? esc(k.nama) : '-'}</strong>
+          <button type="button" class="btn-danger btn-xs" onclick="deleteJurnal('${j.id}')">Hapus</button>
+        </div>
+        <small>${m ? esc(m.nama) : '-'} | Metode: ${esc(j.metode)} | DL: ${j.deepLearning.join(', ')}</small>
+        <div><strong>Materi:</strong> ${esc(j.materi)}</div>
+        <small><strong>Presensi:</strong> H:${j.rekap.H} S:${j.rekap.S} I:${j.rekap.I} A:${j.rekap.A} D:${j.rekap.D} — <em>${esc(absenText)}</em></small>
+      </div>
+    `;
+  }).join('') : '<small>Tidak ada data jurnal pada filter ini.</small>';
+}
+
+window.deleteJurnal = id => { state.jurnal = state.jurnal.filter(j => j.id !== id); saveState(); renderRekap(); };
+['r-bulan', 'r-mapel', 'r-kelas'].forEach(id => document.getElementById(id).addEventListener('change', renderRekap));
+
+// EKSPOR PDF A4 LANDSCAPE
+document.getElementById('btn-export-pdf').addEventListener('click', () => {
+  const rows = getFilteredJurnal();
+  if (!rows.length) return alert('Tidak ada data untuk dicetak.');
+  const p = state.profil;
+
+  const tbody = rows.map((j, i) => {
+    const m = state.mapel.find(x => x.id === j.idMapel);
+    const k = state.kelas.find(x => x.id === j.idKelas);
+    const tidakHadir = j.detailAbsen.length
+      ? j.detailAbsen.map(a => `${a.nama} (${a.status})`).join(', ')
+      : '-';
+    return `
+      <tr>
+        <td style="text-align:center;">${i + 1}</td>
+        <td>${j.tanggal}<br><small>Jam ${esc(j.jam)}</small></td>
+        <td>${m ? esc(m.nama) : '-'}<br><strong>${k ? esc(k.nama) : '-'}</strong></td>
+        <td>${j.tp ? `<small><em>${esc(j.tp)}</em></small><br>` : ''}${esc(j.materi)}</td>
+        <td>${esc(j.metode)}<br><small>[${j.deepLearning.join(', ')}]</small></td>
+        <td>H:${j.rekap.H} S:${j.rekap.S} I:${j.rekap.I} A:${j.rekap.A} D:${j.rekap.D}<br><small>Absen: ${esc(tidakHadir)}</small></td>
+        <td>${esc(j.refleksi || '-')}</td>
+      </tr>
+    `;
+  }).join('');
+
+  document.getElementById('print-area').innerHTML = `
+    <div class="print-header">
+      <h2 style="margin:0;">JURNAL KEGIATAN BELAJAR MENGAJAR & PRESENSI SISWA</h2>
+      <div>${esc(p.sekolah)} • Tahun Ajaran ${esc(p.ta)} (Semester ${esc(p.semester)})</div>
+    </div>
+    <table class="print-meta">
+      <tr>
+        <td><strong>Nama Guru:</strong> ${esc(p.nama)}</td>
+        <td><strong>NIP/NUPTK:</strong> ${esc(p.nip)}</td>
+        <td style="text-align:right;"><strong>Kurikulum:</strong> Merdeka (Deep Learning)</td>
+      </tr>
+    </table>
+    <table class="print-table">
+      <thead>
+        <tr>
+          <th style="width:4%;">No</th>
+          <th style="width:11%;">Tanggal/Jam</th>
+          <th style="width:14%;">Mapel & Kelas</th>
+          <th style="width:24%;">TP / Materi Pembelajaran</th>
+          <th style="width:15%;">Metode & Deep Learning</th>
+          <th style="width:17%;">Rekap Presensi</th>
+          <th style="width:15%;">Refleksi / Kendala</th>
+        </tr>
+      </thead>
+      <tbody>${tbody}</tbody>
+    </table>
+    <div class="print-sign">
+      <div>Mengetahui,<br>Kepala Sekolah<br><br><br><br><strong><u>${esc(p.kepsek)}</u></strong><br>NIP. ${esc(p.nipKepsek)}</div>
+      <div>Guru Mata Pelajaran,<br><br><br><br><br><strong><u>${esc(p.nama)}</u></strong><br>NIP. ${esc(p.nip)}</div>
+    </div>
+  `;
+  window.print();
+});
+
+// EKSPOR EXCEL (.XLSX) FORMAT A4 LANDSCAPE
+document.getElementById('btn-export-xlsx').addEventListener('click', async () => {
+  const rows = getFilteredJurnal();
+  if (!rows.length) return alert('Tidak ada data untuk diekspor.');
+  if (typeof ExcelJS === 'undefined') return alert('Modul Excel masih dimuat, pastikan terhubung internet sekali untuk cache.');
+
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('Jurnal Mengajar', {
+    pageSetup: {
+      paperSize: 9,             // A4
+      orientation: 'landscape', // A4 Landscape
+      fitToPage: true,
+      fitToWidth: 1,
+      fitToHeight: 0,
+      margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.5, header: 0.2, footer: 0.2 }
+    }
+  });
+
+  const p = state.profil;
+  ws.addRow([`JURNAL MENGAJAR & PRESENSI - ${p.sekolah.toUpperCase()}`]);
+  ws.addRow([`Guru: ${p.nama} (NIP: ${p.nip}) | TA: ${p.ta} | Semester: ${p.semester}`]);
+  ws.addRow([]);
+
+  const headerRow = ws.addRow(['No', 'Tanggal', 'Jam Ke', 'Mata Pelajaran', 'Kelas', 'TP / Materi', 'Metode', 'Deep Learning', 'H', 'S', 'I', 'A', 'D', 'Siswa Tidak Hadir', 'Catatan Refleksi']);
+  headerRow.font = { bold: true };
+  headerRow.eachCell(cell => {
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD9EAD3' } };
+    cell.border = { top: {style:'thin'}, left: {style:'thin'}, bottom: {style:'thin'}, right: {style:'thin'} };
+  });
+
+  rows.forEach((j, idx) => {
+    const m = state.mapel.find(x => x.id === j.idMapel);
+    const k = state.kelas.find(x => x.id === j.idKelas);
+    const absenStr = j.detailAbsen.map(a => `${a.nama} (${a.status}${a.note ? ': ' + a.note : ''})`).join('; ') || '-';
+    const r = ws.addRow([
+      idx + 1, j.tanggal, j.jam, m ? m.nama : '-', k ? k.nama : '-',
+      (j.tp ? `[${j.tp}] ` : '') + j.materi, j.metode, j.deepLearning.join(', '),
+      j.rekap.H, j.rekap.S, j.rekap.I, j.rekap.A, j.rekap.D, absenStr, j.refleksi || '-'
+    ]);
+    r.eachCell(cell => {
+      cell.border = { top: {style:'thin'}, left: {style:'thin'}, bottom: {style:'thin'}, right: {style:'thin'} };
+      cell.alignment = { wrapText: true, vertical: 'top' };
+    });
+  });
+
+  ws.columns = [
+    { width: 5 }, { width: 12 }, { width: 9 }, { width: 22 }, { width: 12 },
+    { width: 32 }, { width: 20 }, { width: 22 }, { width: 5 }, { width: 5 },
+    { width: 5 }, { width: 5 }, { width: 5 }, { width: 26 }, { width: 24 }
+  ];
+
+  const buffer = await wb.xlsx.writeBuffer();
+  const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `Jurnal_KBM_A4_Landscape_${document.getElementById('r-bulan').value || 'Semua'}.xlsx`;
+  a.click();
+});
+
+// BACKUP & RESET
+document.getElementById('btn-backup-json').addEventListener('click', () => {
+  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `Backup_JurnalKBM_${new Date().toISOString().slice(0,10)}.json`;
+  a.click();
+});
+
+document.getElementById('btn-reset-demo').addEventListener('click', () => {
+  if (confirm('Hapus semua data dan kembalikan ke contoh awal?')) {
+    localStorage.removeItem(STORAGE_KEY);
+    state = loadState();
+    initJurnalForm(); renderMaster();
+  }
+});
+
+// REGISTER SERVICE WORKER (PWA OFFLINE)
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+
+initJurnalForm();
+renderMaster();
